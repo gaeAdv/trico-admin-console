@@ -1,7 +1,8 @@
 """CRUD sulla collection dashboard_admins (gli account che possono accedere
 alla dashboard stessa), esposto alla dashboard: GET/POST/PATCH/DELETE /admins.
 Stesso pattern di routes_users.py ma senza switch di ambiente, dato che
-dashboard_admins vive nel DB dedicato della dashboard (db_dashboard.py)."""
+dashboard_admins vive in un DB proprio, non per-ambiente (db_dashboard.py) —
+condiviso con ScoreEngine (TricoScoreEngine_<env>), non un cluster a sé."""
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException

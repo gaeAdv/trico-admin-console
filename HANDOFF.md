@@ -39,8 +39,8 @@ Il piano di implementazione dettagliato (context, architettura, struttura cartel
 
 1. Il backend della dashboard accede **direttamente allo stesso MongoDB** di AITricoProtocol per i dati di piattaforma — niente proxy HTTP verso `server.py`, niente duplicazione dati.
 2. Le route `/api/admin/*` vengono **rimosse per davvero** da `AITricoProtocol/backend/server.py` (vero descoping, cutover finale dopo validazione, non semplice copia mantenendo l'originale).
-3. ScoreEngine riceve un middleware di logging che scrive in un **nuovo MongoDB dedicato** (`scoreengine_usage`, separato dal Mongo di AITricoProtocol) — non un buffer in-memory, non il Mongo condiviso di AITricoProtocol.
-4. Autenticazione dashboard: stessa logica JWT (bcrypt + JWT HS256, pattern di `AITricoProtocol/backend/auth.py`), ma **login e store credenziali (`dashboard_admins`) indipendenti**, non condivisi con la collection `users` di AITricoProtocol. Niente whitelist email tipo `ADMIN_EMAILS` — ogni utente in `dashboard_admins` è admin per definizione.
+3. ScoreEngine riceve un middleware di logging che scrive in un **MongoDB dedicato** (`TricoScoreEngine_<env>`, separato dal Mongo di AITricoProtocol) — non un buffer in-memory, non il Mongo condiviso di AITricoProtocol.
+4. Autenticazione dashboard: stessa logica JWT (bcrypt + JWT HS256, pattern di `AITricoProtocol/backend/auth.py`), ma **login e store credenziali (`dashboard_admins`) indipendenti**, non condivisi con la collection `users` di AITricoProtocol. Niente whitelist email tipo `ADMIN_EMAILS` — ogni utente in `dashboard_admins` è admin per definizione. La collection vive nello stesso MongoDB `TricoScoreEngine_<env>` di ScoreEngine (non un cluster/DB a sé — non giustificato per un'unica collection).
 5. `GET /admin/db-dump.zip` (dato sensibile: password hash + foto base64) va **deprecato ed eliminato**, non portato nel nuovo progetto.
 6. Il nuovo progetto vive in un **repo Git separato e un progetto Railway separato** (isolamento completo, non lo stesso progetto Railway di AITricoProtocol) — verificare in fase di deploy se serve rete pubblica/TLS per raggiungere i MongoDB coinvolti, dato che il private networking Railway potrebbe non attraversare progetti diversi.
 7. **Multi-brand ScoreEngine**: introdurre un header `X-Brand-Id` (es. `"medavita"`) inviato dal chiamante (oggi solo `AITricoProtocol/backend/trico_client.py`, configurabile via env `BRAND_ID`). Il middleware di logging in ScoreEngine lo persiste in ogni log di utilizzo; se assente, default `"unknown"` (mai bloccante/errore). La UI "ScoreEngine Metrics" deve filtrare/aggregare per `brand_id` fin da subito.
@@ -133,7 +133,7 @@ trico-admin-console/
 ```
 
 ### Autenticazione dashboard
-- Nuova collection `dashboard_admins` (`id, email, password_hash, name, created_at, is_active, last_login_at`) in un MongoDB proprio del nuovo progetto (`DASHBOARD_MONGO_URL`).
+- Nuova collection `dashboard_admins` (`id, email, password_hash, name, created_at, is_active, last_login_at`), ospitata in `TricoScoreEngine_<env>` (`DASHBOARD_MONGO_URL`) — lo stesso MongoDB usato da ScoreEngine per `usage_logs`, non un DB dedicato: un'unica collection non giustifica l'effort di propagare/replicare un cluster a parte.
 - Pattern bcrypt+JWT da `AITricoProtocol/backend/auth.py` (righe 1-46), ma `DASHBOARD_JWT_SECRET` distinto (token non intercambiabili tra progetti).
 - Dependency `get_current_admin` (non serve whitelist aggiuntiva).
 - Primo admin: script one-off `backend/scripts/create_admin.py`, nessun endpoint pubblico di registrazione.
@@ -145,19 +145,19 @@ trico-admin-console/
 {
   "prod": {
     "mongo_url": "mongodb+srv://.../prod_db",
-    "usage_mongo_url": "mongodb+srv://.../scoreengine_usage_prod",
+    "usage_mongo_url": "mongodb+srv://.../TricoScoreEngine_prod",
     "r2_account_id": "...", "r2_access_key_id": "...", "r2_secret_access_key": "...", "r2_bucket": "hair-protocol-photos-prod"
   },
   "test": {
     "mongo_url": "mongodb+srv://.../test_db",
-    "usage_mongo_url": "mongodb+srv://.../scoreengine_usage_test",
+    "usage_mongo_url": "mongodb+srv://.../TricoScoreEngine_test",
     "r2_account_id": "...", "r2_access_key_id": "...", "r2_secret_access_key": "...", "r2_bucket": "hair-protocol-photos-test"
   }
 }
 ```
 I campi `r2_*` ricalcano i nomi (non i valori — sono segreti, non copiarli in file di progetto) delle env var già presenti in `AITricoProtocol/backend/.env`: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` (più `R2_ENABLED`, `R2_FALLBACK_TO_MONGO` come reference). Servono perché `DELETE /api/users/{id}` elimina in cascata anche le foto R2 collegate alle analisi dell'utente — il nuovo progetto deve cancellare dal bucket R2 corretto in base all'ambiente selezionato, non da un bucket fisso.
 
-`DASHBOARD_MONGO_URL` (store `dashboard_admins`) e `DASHBOARD_JWT_SECRET` restano **unici, non per-ambiente** — l'autenticazione della dashboard non dipende da quale ambiente dati si sta visualizzando.
+`DASHBOARD_MONGO_URL` (store `dashboard_admins`) e `DASHBOARD_JWT_SECRET` restano **unici, non per-ambiente** — l'autenticazione della dashboard non dipende da quale ambiente dati si sta visualizzando. `DASHBOARD_MONGO_URL` punta oggi a `TricoScoreEngine_test` (unico ambiente ScoreEngine configurato finora); quando esisterà anche `TricoScoreEngine_prod`, va deciso esplicitamente su quale dei due far vivere `dashboard_admins` (verosimilmente prod, come sorgente di verità stabile per il login).
 
 **Backend**: all'avvio, `environments.py` istanzia un client Motor per ciascun ambiente (sia `mongo_url` che `usage_mongo_url`) **e un client S3/boto3 verso R2** (da `r2_account_id`/`r2_access_key_id`/`r2_secret_access_key`/`r2_bucket` dello stesso blocco) in un registry `{"prod": {mongo, usage_mongo, r2_client, r2_bucket}, "test": {...}}`. Ogni richiesta alle route dati (`routes_users.py`, `routes_settings.py`, `routes_stats.py`, `routes_scoreengine.py`) legge l'ambiente da header `X-Environment: prod|test` (default `prod`), usato per selezionare le risorse giuste dal registry. Valore non riconosciuto → 400.
 
@@ -171,14 +171,22 @@ I campi `r2_*` ricalcano i nomi (non i valori — sono segreti, non copiarli in 
 
 ### Modifiche a ScoreEngine/TricoProtocol/main.py
 
-1. Nuovo MongoDB dedicato `scoreengine_usage` — aggiungere `motor`/`pymongo` a `requirements.txt`, nuovo modulo `TricoProtocol/usage_db.py`, env var `USAGE_MONGO_URL`.
+1. Nuovo MongoDB dedicato `TricoScoreEngine_<env>` — aggiungere `motor`/`pymongo` a `requirements.txt`, nuovo modulo `TricoProtocol/usage_db.py`, env var `USAGE_MONGO_URL`.
 2. Header multi-brand `X-Brand-Id`: da inviare da `AITricoProtocol/backend/trico_client.py` (nuovo env `BRAND_ID=medavita`). Se assente lato ScoreEngine → `brand_id: "unknown"`, mai bloccante.
 3. Middleware `@app.middleware("http")` registrato dopo `require_api_key` (righe 186-220), esclude `/health`, scrive **async/fire-and-forget** (`asyncio.create_task`):
    ```
-   { id, timestamp, endpoint, method, status_code, latency_ms, caller_key_type (public/internal), brand_id, client_ip, rate_limited }
+   { id, timestamp, endpoint, method, status_code, latency_ms, caller_key_type (public/internal),
+     brand_id, client_ip, rate_limited, id_analysis, utente, request, response }
    ```
    nella collection `usage_logs`. Riusa `_client_ip()` esistente (riga 165).
-4. Nessun endpoint `/metrics` intermedio necessario — la dashboard interroga direttamente `scoreengine_usage.usage_logs`. Valutare in implementazione se comunque preferibile un endpoint `GET /metrics` protetto da `API_KEY_INTERNAL` per non esporre le credenziali Mongo dedicate al servizio dashboard.
+   `id_analysis`/`utente` (email) arrivano da header opzionali `X-Analysis-Id`/`X-User-Email`,
+   inviati da `AITricoProtocol/backend/trico_client.py` con lo stesso pattern di `X-Brand-Id`
+   (`None` se il chiamante non li invia). `request`/`response` sono valorizzati **solo per
+   `POST /trico_engine`** via `request.state` impostato dall'endpoint stesso (non intercettati
+   in middleware): `request` contiene solo i campi form testuali del survey (mai i byte delle 3
+   immagini caricate), `response` è l'intero output di `/trico_engine` (già ridotto, niente
+   immagini/base64, quindi sicuro da loggare per intero).
+4. Nessun endpoint `/metrics` intermedio necessario — la dashboard interroga direttamente `TricoScoreEngine_<env>.usage_logs`. Valutare in implementazione se comunque preferibile un endpoint `GET /metrics` protetto da `API_KEY_INTERNAL` per non esporre le credenziali Mongo dedicate al servizio dashboard.
 5. Vista dashboard "ScoreEngine Metrics": filtro/aggregazione per `brand_id` fin da subito.
 
 ### Modifiche su AITricoProtocol (cutover finale, solo dopo validazione Fase C)
@@ -237,9 +245,9 @@ docker run -d --name trico-test-mongo -p 27117:27017 mongo:7
 # 2. Backend (venv Python 3.11 già creato in backend/.venv)
 cd backend
 export DASHBOARD_JWT_SECRET="local-test-secret-not-for-prod"
-export DASHBOARD_MONGO_URL="mongodb://localhost:27117/dashboard_console_test"
+export DASHBOARD_MONGO_URL="mongodb://localhost:27117/TricoScoreEngine_test"
 export LLM_PROVIDER="mock"
-export ENVIRONMENTS_CONFIG='{"test":{"mongo_url":"mongodb://localhost:27117/aitrico_test","usage_mongo_url":"mongodb://localhost:27117/scoreengine_usage_test","r2_account_id":"","r2_access_key_id":"","r2_secret_access_key":"","r2_bucket":""}}'
+export ENVIRONMENTS_CONFIG='{"test":{"mongo_url":"mongodb://localhost:27117/aitrico_test","usage_mongo_url":"mongodb://localhost:27117/TricoScoreEngine_test","r2_account_id":"","r2_access_key_id":"","r2_secret_access_key":"","r2_bucket":""}}'
 .venv/bin/uvicorn server:app --host 0.0.0.0 --port 8200
 
 # Variante usata più avanti nella sessione: "mongo_url" ripuntato al vero
@@ -266,5 +274,5 @@ Nota: la porta 8100 di default (usata anche da ScoreEngine) risultava occupata d
 3. ~~Fase B: middleware ScoreEngine + header brand + Mongo dedicato.~~ ✅ fatto
 4. ~~Test locale end-to-end (Mongo Docker).~~ ✅ fatto, vedi sezione sopra
 5. **Prossimo**: verifica manuale dell'interfaccia in un vero browser (http://localhost:3100 se l'ambiente locale è ancora attivo).
-6. Poi: deploy reale su Railway (nuovo progetto separato, due MongoDB dedicati — dashboard_admins e scoreengine usage — più `ENVIRONMENTS_CONFIG` con le connection string vere di prod/test), con conferma esplicita dell'utente prima di ogni azione che tocca infrastruttura condivisa/produzione.
+6. Poi: deploy reale su Railway (nuovo progetto separato, un MongoDB dedicato `TricoScoreEngine_<env>` condiviso da `dashboard_admins` e `usage_logs` — niente cluster separato per la sola collection admin — più `ENVIRONMENTS_CONFIG` con le connection string vere di prod/test), con conferma esplicita dell'utente prima di ogni azione che tocca infrastruttura condivisa/produzione.
 7. Solo dopo validazione Fase C completa su Railway: Fase D (cutover, rimozione `/admin/*` da AITricoProtocol) ed E (pulizia).

@@ -6,6 +6,10 @@ ScoreEngine/TricoProtocol, con switch runtime PROD/TEST (vedi environments.py).
 """
 import logging
 
+from dotenv import load_dotenv
+
+load_dotenv()  # deve girare prima degli import sotto: auth.py/db_dashboard.py leggono os.environ a import-time
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 

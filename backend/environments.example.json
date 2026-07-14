@@ -1,7 +1,7 @@
 {
   "prod": {
     "mongo_url": "mongodb+srv://user:pass@cluster/prod_db",
-    "usage_mongo_url": "mongodb+srv://user:pass@cluster/scoreengine_usage_prod",
+    "usage_mongo_url": "mongodb+srv://user:pass@cluster/TricoScoreEngine_prod",
     "r2_account_id": "",
     "r2_access_key_id": "",
     "r2_secret_access_key": "",
@@ -9,7 +9,7 @@
   },
   "test": {
     "mongo_url": "mongodb+srv://user:pass@cluster/test_db",
-    "usage_mongo_url": "mongodb+srv://user:pass@cluster/scoreengine_usage_test",
+    "usage_mongo_url": "mongodb+srv://user:pass@cluster/TricoScoreEngine_test",
     "r2_account_id": "",
     "r2_access_key_id": "",
     "r2_secret_access_key": "",
