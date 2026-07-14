@@ -1,0 +1,18 @@
+{
+  "prod": {
+    "mongo_url": "mongodb+srv://user:pass@cluster/prod_db",
+    "usage_mongo_url": "mongodb+srv://user:pass@cluster/scoreengine_usage_prod",
+    "r2_account_id": "",
+    "r2_access_key_id": "",
+    "r2_secret_access_key": "",
+    "r2_bucket": "hair-protocol-photos-prod"
+  },
+  "test": {
+    "mongo_url": "mongodb+srv://user:pass@cluster/test_db",
+    "usage_mongo_url": "mongodb+srv://user:pass@cluster/scoreengine_usage_test",
+    "r2_account_id": "",
+    "r2_access_key_id": "",
+    "r2_secret_access_key": "",
+    "r2_bucket": "hair-protocol-photos-test"
+  }
+}

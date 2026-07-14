@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(node --experimental-vm-modules -e \"require\\('@babel/core'\\)\")",
+      "Bash(npx --yes eslint --no-eslintrc --parser-options=ecmaVersion:2022,sourceType:module,ecmaFeatures:jsx:true --env es2022,browser --rule '{}' src/pages/Admins.jsx src/components/AdminForm.jsx)",
+      "Bash(ps eww *)",
+      "Bash(curl -s -X POST http://localhost:8200/api/auth/login -H \"Content-Type: application/json\" -d '{\"email\":\"admin@example.com\",\"password\":\"wrongpass\"}')",
+      "Bash(curl -s http://localhost:8200/api/health)",
+      "Bash(curl -s -X POST http://localhost:8200/api/auth/login -H \"Content-Type: application/json\" -d '{\"email\":\"admin@test.local\",\"password\":\"whatever\"}')",
+      "Bash(.venv/bin/python3 -m py_compile routes_admins.py routes_auth.py routes_users.py email_types.py)",
+      "Bash(DASHBOARD_MONGO_URL=\"mongodb://localhost:27117/dashboard_console_test\" DASHBOARD_JWT_SECRET=\"local-test-secret-not-for-prod\" ENVIRONMENTS_CONFIG_FILE=\"./environments.json\" nohup .venv/bin/uvicorn server:app --host 0.0.0.0 --port 8200)",
+      "Bash(disown)",
+      "Bash(.venv/bin/python3 -c ' *)",
+      "Bash(npm run *)"
+    ]
+  }
+}
