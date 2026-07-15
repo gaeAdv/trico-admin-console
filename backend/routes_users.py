@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+import brands
 import photo_storage
 from auth import get_current_admin, hash_password
 from email_types import Email
@@ -79,6 +80,7 @@ class UserFieldsBody(BaseModel):
     cancelled_at: str | None = None
     brand_logo_base64: str | None = None
     brand_contacts: BrandContactsBody | None = None
+    brand_id: str | None = None
 
     def validate_enums(self) -> None:
         if self.plan is not None and self.plan not in _VALID_PLANS:
@@ -87,6 +89,8 @@ class UserFieldsBody(BaseModel):
             raise HTTPException(status_code=400, detail=f"subscription_status non valido: {self.subscription_status}")
         if self.billing_cycle is not None and self.billing_cycle not in _VALID_BILLING:
             raise HTTPException(status_code=400, detail=f"billing_cycle non valido: {self.billing_cycle}")
+        if self.brand_id is not None and not brands.is_valid_brand(self.brand_id):
+            raise HTTPException(status_code=400, detail=f"brand_id non valido: {self.brand_id}")
 
 
 class UserCreateBody(UserFieldsBody):
@@ -98,6 +102,13 @@ class UserCreateBody(UserFieldsBody):
 class UserUpdateBody(UserFieldsBody):
     email: Email | None = None
     new_password: str | None = Field(default=None, min_length=8, max_length=128)
+
+
+@router.get("/brands")
+async def list_brands(admin=Depends(get_current_admin)):
+    """Brand disponibili per il selettore nel form utente — vedi brands.py
+    (config statica, pochi brand gestiti a mano)."""
+    return {"brands": brands.available_brands()}
 
 
 @router.get("/users")
@@ -131,6 +142,7 @@ async def list_users(
             "email": u.get("email"),
             "name": u.get("name"),
             "salon_name": u.get("salon_name"),
+            "brand_id": u.get("brand_id") or brands.DEFAULT_BRAND_ID,
             "plan": plan,
             "subscription_status": u.get("subscription_status", "none"),
             "billing_cycle": billing_cycle,
@@ -178,10 +190,11 @@ async def create_user(
         "salon_name": body.salon_name,
         "password_hash": hash_password(body.password),
         "created_at": now.isoformat(),
+        "brand_id": body.brand_id or brands.DEFAULT_BRAND_ID,
         **initial_subscription_fields(now),
     }
     overrides = body.model_dump(
-        exclude={"email", "password", "name", "salon_name"}, exclude_none=True,
+        exclude={"email", "password", "name", "salon_name", "brand_id"}, exclude_none=True,
     )
     doc.update(overrides)
 

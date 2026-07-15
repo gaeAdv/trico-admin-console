@@ -5,6 +5,7 @@ import UserForm from "../components/UserForm";
 
 export default function Users() {
   const [users, setUsers] = useState([]);
+  const [brandNames, setBrandNames] = useState({});
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -25,6 +26,14 @@ export default function Users() {
 
   useEffect(() => {
     refresh();
+    (async () => {
+      try {
+        const { data } = await api.get("/brands");
+        setBrandNames(Object.fromEntries((data.brands || []).map((b) => [b.id, b.name])));
+      } catch {
+        // Non bloccante: senza nomi mostriamo il codice brand as-is.
+      }
+    })();
   }, []);
 
   async function setPlan(userId, plan) {
@@ -68,6 +77,7 @@ export default function Users() {
             <tr>
               <th>Email</th>
               <th>Salone</th>
+              <th>Brand</th>
               <th>Piano</th>
               <th>Stato</th>
               <th>Analisi usate</th>
@@ -79,6 +89,7 @@ export default function Users() {
               <tr key={u.id}>
                 <td>{u.email}</td>
                 <td>{u.salon_name}</td>
+                <td>{brandNames[u.brand_id] || u.brand_id || "—"}</td>
                 <td>{u.plan}</td>
                 <td>{u.subscription_status}</td>
                 <td>{u.analyses_used_total ?? u.analyses_used_current_period}</td>

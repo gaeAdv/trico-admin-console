@@ -9,6 +9,7 @@ const EMPTY_FORM = {
   new_password: "",
   name: "",
   salon_name: "",
+  brand_id: "MDV01",
   plan: "free",
   subscription_status: "none",
   billing_cycle: "",
@@ -55,10 +56,22 @@ function toPayload(form, { isCreate }) {
 export default function UserForm({ userId, onClose, onSaved }) {
   const isCreate = !userId;
   const [form, setForm] = useState(EMPTY_FORM);
+  const [brandOptions, setBrandOptions] = useState([]);
   const [loading, setLoading] = useState(!isCreate);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const { data } = await api.get("/brands");
+        setBrandOptions(data.brands || []);
+      } catch {
+        // Non bloccante: se /brands fallisce il form resta usabile col default.
+      }
+    })();
+  }, []);
 
   useEffect(() => {
     if (isCreate) return;
@@ -134,6 +147,20 @@ export default function UserForm({ userId, onClose, onSaved }) {
           <label>
             Salone
             <input value={form.salon_name || ""} onChange={(e) => set("salon_name", e.target.value)} />
+          </label>
+          <label>
+            Brand
+            <select value={form.brand_id || "MDV01"} onChange={(e) => set("brand_id", e.target.value)}>
+              {brandOptions.length > 0 ? (
+                brandOptions.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))
+              ) : (
+                <option value={form.brand_id || "MDV01"}>{form.brand_id || "MDV01"}</option>
+              )}
+            </select>
           </label>
           {isCreate ? (
             <label>
