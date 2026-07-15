@@ -11,6 +11,14 @@ from environments import EnvironmentResources, get_environment
 router = APIRouter()
 
 
+def _month_range(year: int, month: int) -> tuple[str, str]:
+    """ISO start (incluso) e fine (escluso) del mese, per confronto lessicografico su timestamp stringa."""
+    start = f"{year:04d}-{month:02d}-01T00:00:00"
+    next_year, next_month = (year + 1, 1) if month == 12 else (year, month + 1)
+    end = f"{next_year:04d}-{next_month:02d}-01T00:00:00"
+    return start, end
+
+
 @router.get("/scoreengine/usage")
 async def list_usage(
     since_ts: str | None = Query(default=None),
@@ -32,12 +40,20 @@ async def list_usage(
 @router.get("/scoreengine/usage/summary")
 async def usage_summary(
     since_ts: str | None = Query(default=None),
+    year: int | None = Query(default=None, ge=2000, le=2100),
+    month: int | None = Query(default=None, ge=1, le=12),
     admin=Depends(get_current_admin),
     env: EnvironmentResources = Depends(get_environment),
 ):
-    """Aggregazione per brand_id + endpoint: conteggio chiamate, errori, latenza media."""
+    """Aggregazione per brand_id + endpoint: conteggio chiamate, errori, latenza media.
+
+    Con year+month filtra sul mese di riferimento (per estrarre le numeriche di
+    billing per brand); since_ts resta disponibile per finestre libere."""
     match_stage: dict = {}
-    if since_ts:
+    if year and month:
+        start, end = _month_range(year, month)
+        match_stage["timestamp"] = {"$gte": start, "$lt": end}
+    elif since_ts:
         match_stage["timestamp"] = {"$gte": since_ts}
     pipeline = [
         *([{"$match": match_stage}] if match_stage else []),

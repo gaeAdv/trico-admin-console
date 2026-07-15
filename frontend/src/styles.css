@@ -109,6 +109,8 @@ button:hover { opacity: .9; }
 button:disabled { opacity: .4; cursor: not-allowed; }
 button.danger { background: var(--err); color: var(--bg); }
 button.link-button { background: none; color: var(--accent); text-decoration: underline; font-weight: 400; padding: 0; }
+a.atlas-link { color: var(--accent); text-decoration: underline; }
+a.atlas-link:visited { color: var(--accent2); }
 
 .actions { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 
