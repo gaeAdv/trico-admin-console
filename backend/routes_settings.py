@@ -15,11 +15,13 @@ router = APIRouter()
 
 _SYSTEM_SETTINGS_DEFAULTS = {
     "observations_cache_enabled": True,
+    "guida_consulenza_enabled": False,
 }
 
 
 class SettingsPatch(BaseModel):
     observations_cache_enabled: bool | None = None
+    guida_consulenza_enabled: bool | None = None
 
 
 async def _get_settings(env: EnvironmentResources) -> dict:

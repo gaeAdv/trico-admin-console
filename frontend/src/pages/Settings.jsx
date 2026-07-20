@@ -23,6 +23,14 @@ export default function Settings() {
     setTimeout(() => setSaved(false), 1500);
   }
 
+  async function toggleGuidaConsulenza() {
+    const next = !settings.guida_consulenza_enabled;
+    const { data } = await api.patch("/settings", { guida_consulenza_enabled: next });
+    setSettings(data);
+    setSaved(true);
+    setTimeout(() => setSaved(false), 1500);
+  }
+
   if (!settings) {
     return (
       <Layout>
@@ -41,6 +49,14 @@ export default function Settings() {
           onChange={toggleObservationsCache}
         />
         Cache osservazioni AI
+      </label>
+      <label className="toggle-row">
+        <input
+          type="checkbox"
+          checked={settings.guida_consulenza_enabled}
+          onChange={toggleGuidaConsulenza}
+        />
+        Guida consulenza (in AnalysisDetail)
       </label>
       {saved && <span className="saved-flash">Salvato ✓</span>}
     </Layout>
