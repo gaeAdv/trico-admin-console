@@ -41,6 +41,10 @@ function LogDetailModal({ log, onClose }) {
             )}
           </dd>
           <dt>Utente</dt><dd>{log.utente || "—"}</dd>
+          <dt>Model</dt><dd>{log.model || "—"}</dd>
+          <dt>Token input</dt><dd>{log.tokens_input ?? "—"}</dd>
+          <dt>Token output</dt><dd>{log.tokens_output ?? "—"}</dd>
+          <dt>Costo (USD)</dt><dd>{log.cost_usd != null ? `$${Number(log.cost_usd).toFixed(4)}` : "—"}</dd>
         </dl>
 
         <h3>Request</h3>

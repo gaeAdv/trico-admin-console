@@ -48,8 +48,8 @@ export default function Stats() {
         <StatCard label="ARPU" value={`€${stats.arpu_eur}`} />
         <StatCard label="Analisi/utente" value={stats.avg_analyses_per_user} />
         <StatCard label="Utenti inattivi" value={stats.inactive_users} />
-        <StatCard label="Costo AI totale" value={`€${stats.ai_total_cost_eur}`} />
-        <StatCard label="Profitto stimato" value={`€${stats.estimated_profit_eur}`} />
+        <StatCard label="Costo AI totale (USD)" value={`$${stats.ai_total_cost_eur}`} />
+        <StatCard label="Profitto stimato" value={`€${stats.estimated_profit_eur} (MRR EUR − costo AI USD)`} />
       </div>
     </Layout>
   );

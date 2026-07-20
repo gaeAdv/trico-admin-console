@@ -1,7 +1,9 @@
 """Equivalente di GET /api/admin/stats in AITricoProtocol/backend/server.py:2682-2872
-(_compute_admin_stats). Costanti AI cost duplicate qui (non importate
-cross-repo) per mantenere i due progetti disaccoppiati — tenerle allineate
-manualmente a server.py se cambiano lì.
+(_compute_admin_stats).
+
+NOTA (2026-07-20): il costo AI non è più stimato qui — viene calcolato dallo
+ScoreEngine e persistito per singola chiamata in usage_logs.cost_usd
+(vedi routes_scoreengine.py, env.usage_db). Qui ci limitiamo a sommarlo.
 
 NOTA (2026-07-13): "Analisi AI — Stato business" (ex POST /admin/health-check)
 è stata rimossa da questa dashboard su indicazione esplicita dell'utente:
@@ -11,7 +13,6 @@ dell'amministrazione piattaforma — resta quindi in AITricoProtocol
 duplicata/migrata qui. Vedi HANDOFF.md per lo storico della decisione
 (che aveva inizialmente concluso il contrario, poi corretta).
 """
-import os
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends
@@ -22,36 +23,16 @@ from subscription import PLANS
 
 router = APIRouter()
 
-AI_COST_PER_1K_INPUT_EUR = float(os.environ.get("AI_COST_PER_1K_INPUT_EUR", "0.003"))
-AI_COST_PER_1K_OUTPUT_EUR = float(os.environ.get("AI_COST_PER_1K_OUTPUT_EUR", "0.015"))
-AI_AVG_INPUT_TOKENS = int(os.environ.get("AI_AVG_INPUT_TOKENS", "10500"))
-AI_AVG_OUTPUT_TOKENS = int(os.environ.get("AI_AVG_OUTPUT_TOKENS", "4500"))
-AI_FOLLOWUP_EXTRA_INPUT_TOKENS = int(os.environ.get("AI_FOLLOWUP_EXTRA_INPUT_TOKENS", "1500"))
-AI_FOLLOWUP_EXTRA_OUTPUT_TOKENS = int(os.environ.get("AI_FOLLOWUP_EXTRA_OUTPUT_TOKENS", "1500"))
 
-
-def _cost_for_tokens(input_tokens: int, output_tokens: int) -> float:
-    return (
-        (input_tokens / 1000.0) * AI_COST_PER_1K_INPUT_EUR
-        + (output_tokens / 1000.0) * AI_COST_PER_1K_OUTPUT_EUR
-    )
-
-
-def _ai_cost_model() -> dict:
-    std_cost = _cost_for_tokens(AI_AVG_INPUT_TOKENS, AI_AVG_OUTPUT_TOKENS)
-    fup_cost = _cost_for_tokens(
-        AI_AVG_INPUT_TOKENS + AI_FOLLOWUP_EXTRA_INPUT_TOKENS,
-        AI_AVG_OUTPUT_TOKENS + AI_FOLLOWUP_EXTRA_OUTPUT_TOKENS,
-    )
-    return {
-        "model": "claude-sonnet-4-5-20250929",
-        "cost_per_1k_input_eur": AI_COST_PER_1K_INPUT_EUR,
-        "cost_per_1k_output_eur": AI_COST_PER_1K_OUTPUT_EUR,
-        "avg_input_tokens": AI_AVG_INPUT_TOKENS,
-        "avg_output_tokens": AI_AVG_OUTPUT_TOKENS,
-        "standard_cost_eur": round(std_cost, 4),
-        "followup_cost_eur": round(fup_cost, 4),
-    }
+async def _sum_usage_cost(env: EnvironmentResources, since_iso: str | None = None) -> float:
+    match_stage = {"timestamp": {"$gte": since_iso}} if since_iso else {}
+    pipeline = [
+        *([{"$match": match_stage}] if match_stage else []),
+        {"$group": {"_id": None, "total": {"$sum": {"$ifNull": ["$cost_usd", 0]}}}},
+    ]
+    async for row in env.usage_db.usage_logs.aggregate(pipeline):
+        return row.get("total", 0.0) or 0.0
+    return 0.0
 
 
 async def _compute_admin_stats(env: EnvironmentResources) -> dict:
@@ -152,31 +133,8 @@ async def _compute_admin_stats(env: EnvironmentResources) -> dict:
         elif plan == "pro":
             avg_pro_usage = avg
 
-    std_analyses = max(total_analyses - followups_done, 0)
-    total_input_tokens = (
-        std_analyses * AI_AVG_INPUT_TOKENS
-        + followups_done * (AI_AVG_INPUT_TOKENS + AI_FOLLOWUP_EXTRA_INPUT_TOKENS)
-    )
-    total_output_tokens = (
-        std_analyses * AI_AVG_OUTPUT_TOKENS
-        + followups_done * (AI_AVG_OUTPUT_TOKENS + AI_FOLLOWUP_EXTRA_OUTPUT_TOKENS)
-    )
-    total_ai_cost_eur = _cost_for_tokens(total_input_tokens, total_output_tokens)
-    avg_cost_per_analysis_eur = total_ai_cost_eur / total_analyses if total_analyses else 0.0
-    ai_cost_per_user_eur = total_ai_cost_eur / total_users if total_users else 0.0
-
-    last_30d_iso = (now - timedelta(days=30)).isoformat()
-    analyses_last_30d = await db.analyses.count_documents({"created_at": {"$gte": last_30d_iso}})
-    followups_last_30d = await db.analyses.count_documents(
-        {"created_at": {"$gte": last_30d_iso}, "tipo_analisi": "followup"},
-    )
-    std_last_30d = max(analyses_last_30d - followups_last_30d, 0)
-    monthly_ai_cost_eur = _cost_for_tokens(
-        std_last_30d * AI_AVG_INPUT_TOKENS
-        + followups_last_30d * (AI_AVG_INPUT_TOKENS + AI_FOLLOWUP_EXTRA_INPUT_TOKENS),
-        std_last_30d * AI_AVG_OUTPUT_TOKENS
-        + followups_last_30d * (AI_AVG_OUTPUT_TOKENS + AI_FOLLOWUP_EXTRA_OUTPUT_TOKENS),
-    )
+    total_ai_cost_eur = await _sum_usage_cost(env)
+    monthly_ai_cost_eur = await _sum_usage_cost(env, since_iso=days30_ago_iso)
     estimated_profit_eur = round(mrr - monthly_ai_cost_eur, 2)
 
     return {
@@ -197,12 +155,9 @@ async def _compute_admin_stats(env: EnvironmentResources) -> dict:
         "followups_pending": followups_pending,
         "avg_basic_usage": avg_basic_usage,
         "avg_pro_usage": avg_pro_usage,
-        "ai_avg_cost_per_analysis_eur": round(avg_cost_per_analysis_eur, 4),
         "ai_total_cost_eur": round(total_ai_cost_eur, 4),
-        "ai_cost_per_user_eur": round(ai_cost_per_user_eur, 4),
         "ai_monthly_cost_eur": round(monthly_ai_cost_eur, 4),
         "estimated_profit_eur": estimated_profit_eur,
-        "ai_cost_model": _ai_cost_model(),
     }
 
 
