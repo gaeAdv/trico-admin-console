@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { getEnvironment, setEnvironment } from "../lib/api";
 
-const ENVIRONMENTS = ["prod", "test"];
+const ENVIRONMENTS = ["prod", "test", "dev"];
 
 export default function EnvironmentSwitcher() {
   const [env, setEnv] = useState(getEnvironment());
@@ -15,7 +15,7 @@ export default function EnvironmentSwitcher() {
 
   return (
     <div className={`env-switcher env-${env}`}>
-      <span className="env-badge">{env === "prod" ? "PROD" : "TEST"}</span>
+      <span className="env-badge">{env.toUpperCase()}</span>
       <select value={env} onChange={handleChange}>
         {ENVIRONMENTS.map((e) => (
           <option key={e} value={e}>

@@ -63,6 +63,7 @@ body {
 .env-badge { font-size: 11px; padding: 2px 8px; border-radius: 20px; font-weight: 700; letter-spacing: .04em; }
 .env-prod .env-badge { background: rgba(74,222,128,.12); color: var(--green); }
 .env-test .env-badge { background: rgba(251,146,60,.12); color: var(--warn); }
+.env-dev .env-badge { background: rgba(96,165,250,.12); color: var(--blue, #60a5fa); }
 .env-switcher select {
   background: var(--surface2); color: var(--text); border: 1px solid var(--border);
   border-radius: 6px; padding: 3px 6px; font-size: .75rem;

@@ -23,15 +23,23 @@ from environments import EnvironmentResources, get_environment
 from subscription import (
     BILLING_MONTHLY,
     BILLING_YEARLY,
+    EVENT_ACTIVATION,
+    EVENT_CANCELLATION,
+    EVENT_DOWNGRADE,
+    EVENT_RENEWAL,
+    EVENT_UPGRADE,
     PLAN_BASIC,
     PLAN_FREE,
     PLAN_PRO,
+    SOURCE_ADMIN_MANUAL,
     STATUS_ACTIVE,
     STATUS_CANCELLED,
     STATUS_EXPIRED,
     STATUS_NONE,
     build_activation_update,
+    build_transaction_event,
     initial_subscription_fields,
+    plan_rank,
 )
 
 router = APIRouter()
@@ -39,6 +47,18 @@ router = APIRouter()
 _VALID_PLANS = {PLAN_FREE, PLAN_BASIC, PLAN_PRO}
 _VALID_STATUSES = {STATUS_NONE, STATUS_ACTIVE, STATUS_CANCELLED, STATUS_EXPIRED}
 _VALID_BILLING = {BILLING_MONTHLY, BILLING_YEARLY}
+
+
+def _event_type_for_plan_change(previous_plan: str, new_plan: str) -> str | None:
+    """None significa "nessun evento da generare" (nessun cambio di piano
+    rilevante, es. free→free)."""
+    if previous_plan == new_plan:
+        return EVENT_RENEWAL if new_plan != PLAN_FREE else None
+    if new_plan == PLAN_FREE:
+        return EVENT_CANCELLATION
+    if previous_plan == PLAN_FREE:
+        return EVENT_ACTIVATION
+    return EVENT_UPGRADE if plan_rank(new_plan) > plan_rank(previous_plan) else EVENT_DOWNGRADE
 
 
 class SetPlanBody(BaseModel):
@@ -198,6 +218,20 @@ async def create_user(
     )
     doc.update(overrides)
 
+    new_plan = doc.get("plan", PLAN_FREE)
+    event_type = _event_type_for_plan_change(PLAN_FREE, new_plan)
+    if event_type is not None:
+        tx_event = build_transaction_event(
+            doc["id"], event_type, new_plan,
+            previous_plan_id=None,
+            billing_cycle=doc.get("billing_cycle"),
+            period_start=doc.get("subscription_start"),
+            period_end=doc.get("subscription_end"),
+            source=SOURCE_ADMIN_MANUAL,
+            stripe_price_id=doc.get("stripe_price_id"),
+        )
+        await env.platform_db.subscription_transactions.insert_one(tx_event)
+
     await env.platform_db.users.insert_one(doc)  # muta `doc` aggiungendo "_id" (ObjectId di Mongo)
     return {k: v for k, v in doc.items() if k not in ("_id", "password_hash")}
 
@@ -232,6 +266,24 @@ async def update_user(
     if not updates:
         raise HTTPException(status_code=400, detail="Nessun campo da aggiornare")
 
+    # Genera un evento transazione solo se il piano cambia davvero — questo
+    # endpoint è un edit generico (nome, brand, contatori, ecc.) e non deve
+    # produrre rumore nello storico per modifiche non correlate al billing.
+    if body.plan is not None and body.plan != user.get("plan", PLAN_FREE):
+        previous_plan = user.get("plan", PLAN_FREE)
+        event_type = _event_type_for_plan_change(previous_plan, body.plan)
+        if event_type is not None:
+            tx_event = build_transaction_event(
+                user_id, event_type, body.plan,
+                previous_plan_id=previous_plan,
+                billing_cycle=updates.get("billing_cycle") or user.get("billing_cycle") or BILLING_MONTHLY,
+                period_start=updates.get("subscription_start"),
+                period_end=updates.get("subscription_end"),
+                source=SOURCE_ADMIN_MANUAL,
+                stripe_price_id=updates.get("stripe_price_id"),
+            )
+            await env.platform_db.subscription_transactions.insert_one(tx_event)
+
     await env.platform_db.users.update_one({"id": user_id}, {"$set": updates})
     return await env.platform_db.users.find_one({"id": user_id}, {"_id": 0, "password_hash": 0})
 
@@ -246,16 +298,32 @@ async def set_plan(
     if not user:
         raise HTTPException(status_code=404, detail="Utente non trovato")
     plan = body.plan.lower().strip()
+    previous_plan = user.get("plan", PLAN_FREE)
     if plan in ("basic", "pro"):
         billing = body.billing_cycle.lower().strip()
         if billing not in ("monthly", "yearly"):
             billing = "monthly"
         update = build_activation_update(plan, billing_cycle=billing)
     elif plan == "free":
+        billing = None
         update = initial_subscription_fields(datetime.now(timezone.utc))
         update["analyses_used_total"] = user.get("analyses_used_total", 0)
     else:
         raise HTTPException(status_code=400, detail="Piano non valido")
+
+    event_type = _event_type_for_plan_change(previous_plan, plan)
+    if event_type is not None:
+        tx_event = build_transaction_event(
+            body.user_id, event_type, plan,
+            previous_plan_id=previous_plan,
+            billing_cycle=billing,
+            period_start=update.get("subscription_start"),
+            period_end=update.get("subscription_end"),
+            source=SOURCE_ADMIN_MANUAL,
+            stripe_price_id=update.get("stripe_price_id"),
+        )
+        await env.platform_db.subscription_transactions.insert_one(tx_event)
+
     await env.platform_db.users.update_one({"id": body.user_id}, {"$set": update})
     return {"ok": True, "plan": plan}
 
